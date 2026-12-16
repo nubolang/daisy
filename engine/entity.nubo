@@ -1,0 +1,69 @@
+import geometry from "./geometry"
+import movement from "./move"
+
+// Optional game object. Rendering and collision response belong to the game.
+struct Entity {
+    x: float
+    y: float
+    width: float
+    height: float
+    vx: float
+    vy: float
+    active: bool
+}
+
+impl Entity {
+    fn init(self: Entity, x: float, y: float, width: float = 1.0, height: float = 1.0) void {
+        if width < 0.0 || height < 0.0 {
+            panic("Entity dimensions cannot be negative")
+        }
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.vx = 0.0
+        self.vy = 0.0
+        self.active = true
+    }
+
+    fn setPosition(self: Entity, x: any, y: any) void {
+        let nextX = float(x)
+        let nextY = float(y)
+        self.x = nextX
+        self.y = nextY
+    }
+
+    fn prepareMove(self: Entity, dx: float, dy: float) any {
+        return movement.Move(self, dx, dy)
+    }
+
+    fn tryMove(self: Entity, dx: float, dy: float, rule: any) bool {
+        let proposal = self.prepareMove(dx, dy)
+        rule(proposal)
+        return proposal.commit()
+    }
+
+    fn move(self: Entity, dx: float, dy: float) void {
+        self.x = self.x + dx
+        self.y = self.y + dy
+    }
+
+    fn integrate(self: Entity, dt: float) void {
+        if self.active {
+            self.move(self.vx * dt, self.vy * dt)
+        }
+    }
+
+    fn bounds(self: Entity) any {
+        return geometry.Rect(self.x, self.y, self.width, self.height)
+    }
+
+    fn overlaps(self: Entity, other: any) bool {
+        if !self.active || !other.active {
+            return false
+        }
+        let ownBounds = self.bounds()
+        let otherBounds = other.bounds()
+        return ownBounds.overlaps(otherBounds)
+    }
+}

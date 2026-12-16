@@ -1,0 +1,34 @@
+// Public, backend-independent 2D engine API.
+import engineModule from "./engine/engine"
+import geometry from "./engine/geometry"
+import entityModule from "./engine/entity"
+import timerModule from "./engine/timer"
+import movement from "./engine/move"
+
+fn Engine(renderer: any, input: any, tickRate: int = 12, fps: int = 30, inputRate: int = 120, maxCatchUp: int = 3, maxInput: int = 16, quitKey: string = "", ready: any = nil) any {
+    return engineModule.Engine(renderer, input, tickRate, fps, inputRate, maxCatchUp, maxInput, quitKey, ready)
+}
+
+fn Vector2(x: float = 0.0, y: float = 0.0) any {
+    return geometry.Vector2(x, y)
+}
+
+fn Rect(x: float, y: float, width: float, height: float) any {
+    return geometry.Rect(x, y, width, height)
+}
+
+fn Camera2D(x: float = 0.0, y: float = 0.0, zoom: float = 1.0) any {
+    return geometry.Camera2D(x, y, zoom)
+}
+
+fn Entity(x: float, y: float, width: float = 1.0, height: float = 1.0) any {
+    return entityModule.Entity(x, y, width, height)
+}
+
+fn Timer(seconds: float) any {
+    return timerModule.Timer(seconds)
+}
+
+fn Move(target: any, dx: any, dy: any) any {
+    return movement.Move(target, dx, dy)
+}

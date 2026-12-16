@@ -1,0 +1,15 @@
+// ASCII cell helpers. The CLI backend currently uses single-column glyphs.
+fn slice(value: string, start: int, end: int) string {
+    if start >= end {
+        return ""
+    }
+    return value.substring(start, end)
+}
+
+fn repeat(value: string, count: int) string {
+    let parts: []string = []
+    for i in count {
+        parts.push(value)
+    }
+    return parts.join("")
+}

@@ -1,0 +1,27 @@
+// Optional grid toolkit. The main engine never imports it.
+import mapModule from "./tilemap"
+import cameraModule from "./camera"
+import actorModule from "./actor"
+import spatialModule from "./spatial"
+import chunks from "./chunkmap"
+
+fn TileMap(width: int, height: int, generator: any = nil, border: string = "", solidGlyphs: string = "", outside: string = " ", outsideSolid: bool = true) any {
+    return mapModule.TileMap(width, height, generator, border, solidGlyphs, outside, outsideSolid)
+}
+
+fn Camera(width: int, height: int, marginX: int = 0, marginY: int = 0) any {
+    return cameraModule.Camera(width, height, marginX, marginY)
+}
+
+fn Actor(x: int, y: int, glyph: string = "@", tone: string = "white", solid: bool = false) any {
+    return actorModule.Actor(x, y, glyph, tone, solid)
+}
+
+fn GridIndex(width: int, height: int) any {
+    return spatialModule.GridIndex(width, height)
+}
+
+
+fn ChunkMap(width: int, height: int, generator: any) any {
+    return chunks.ChunkMap(width, height, generator)
+}

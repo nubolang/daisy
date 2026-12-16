@@ -1,0 +1,66 @@
+import cells from "../cells/surface"
+
+fn Surface(width: int, height: int) any {
+    return cells.Surface(width, height)
+}
+
+struct Renderer {
+    width: int
+    height: int
+    frame: string
+    presents: int
+}
+
+impl Renderer {
+    fn init(self: Renderer, width: int, height: int) void {
+        self.width = width
+        self.height = height
+        self.frame = ""
+        self.presents = 0
+    }
+
+    fn createCanvas(self: Renderer) any {
+        return cells.Surface(self.width, self.height)
+    }
+
+    fn open(self: Renderer) void {
+        self.frame = ""
+        self.presents = 0
+    }
+
+    fn close(self: Renderer) void {}
+
+    fn present(self: Renderer, surface: any) void {
+        self.frame = surface.plain()
+        self.presents = self.presents + 1
+    }
+}
+
+struct ScriptedInput {
+    keys: []string
+    index: int
+    fallback: string
+}
+
+impl ScriptedInput {
+    fn init(self: ScriptedInput, keys: []string, fallback: string = "q") void {
+        self.keys = keys
+        self.index = 0
+        self.fallback = fallback
+    }
+
+    fn start(self: ScriptedInput, renderer: any = nil) void {
+        self.index = 0
+    }
+
+    fn next(self: ScriptedInput) string {
+        if self.index >= self.keys.length() {
+            return self.fallback
+        }
+        let key = self.keys[self.index]
+        self.index = self.index + 1
+        return key
+    }
+
+    fn stop(self: ScriptedInput) void {}
+}

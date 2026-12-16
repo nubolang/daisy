@@ -1,0 +1,39 @@
+import daisy from "../daisy"
+import cli from "../render/cli/cli"
+
+// An empty canvas, no tilemap, walls, collision rules or mandatory entities.
+struct Scene {
+    running: bool
+    x: int
+    y: int
+}
+impl Scene {
+    fn init(self: Scene) void {
+        self.running = true
+        self.x = 8
+        self.y = 4
+    }
+    fn start(self: Scene, canvas: any) void {}
+    fn onKey(self: Scene, key: string) void {
+        if key == "left" && self.x > 0 {
+            self.x = self.x - 1
+        } else if key == "right" && self.x < 35 {
+            self.x = self.x + 1
+        } else if key == "up" && self.y > 1 {
+            self.y = self.y - 1
+        } else if key == "down" && self.y < 9 {
+            self.y = self.y + 1
+        }
+    }
+    fn update(self: Scene, dt: float) void {}
+    fn draw(self: Scene, canvas: any) void {
+        canvas.clear()
+        canvas.text(1, 0, "DAISY / EMPTY CANVAS", "cyan")
+        canvas.put(self.x, self.y, "@", "green")
+        canvas.text(1, 10, "ARROWS MOVE / ESC EXIT", "gray")
+    }
+}
+let renderer = cli.Renderer(36, 11)
+let keyboard = cli.Keyboard(["left", "right", "up", "down"], interruptKey: "quit", escapeQuits: true)
+let engine = daisy.Engine(renderer, keyboard, quitKey: "quit", ready: fn(output: any) bool { return output.fits() })
+engine.run(Scene())

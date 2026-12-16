@@ -1,0 +1,224 @@
+import textUtil from "../../internal/text"
+
+struct ColorRun {
+    start: int
+    end: int
+    tone: string
+}
+
+impl ColorRun {
+    fn init(self: ColorRun, start: int, end: int, tone: string) void {
+        self.start = start
+        self.end = end
+        self.tone = tone
+    }
+}
+
+// A row stores glyphs as a string and colors as contiguous ranges.
+// Drawing a terrain row does not call the interpreter for every tile.
+struct Row {
+    width: int
+    glyphs: string
+    runs: []any
+    dirty: bool
+}
+
+impl Row {
+    fn init(self: Row, width: int, blank: string) void {
+        self.width = width
+        self.reset(blank)
+    }
+
+    fn reset(self: Row, blank: string) void {
+        self.glyphs = blank
+        self.runs = [ColorRun(0, self.width, "default")]
+        self.dirty = true
+    }
+
+    fn write(self: Row, start: int, value: string, tone: string) void {
+        let end = start + value.length()
+        if start < 0 || end > self.width || start >= end {
+            return
+        }
+        if start == 0 && end == self.width {
+            self.glyphs = value
+            self.runs = [ColorRun(0, self.width, tone)]
+            self.dirty = true
+            return
+        }
+        self.glyphs = textUtil.slice(self.glyphs, 0, start) + value + textUtil.slice(self.glyphs, end, self.width)
+        // Nubo list parameters are not safe for append-by-side-effect.
+        // Build the entire replacement list in the owning scope.
+        let nextRuns: []any = []
+        let runs = self.runs
+        for i in runs.length() {
+            let run = runs[i]
+            if run.start < start {
+                let leftEnd = run.end
+                if leftEnd > start {
+                    leftEnd = start
+                }
+                nextRuns.push(ColorRun(run.start, leftEnd, run.tone))
+            }
+        }
+        nextRuns.push(ColorRun(start, end, tone))
+        for i in runs.length() {
+            let run = runs[i]
+            if run.end > end {
+                let rightStart = run.start
+                if rightStart < end {
+                    rightStart = end
+                }
+                nextRuns.push(ColorRun(rightStart, run.end, run.tone))
+            }
+        }
+        self.runs = nextRuns
+        self.dirty = true
+    }
+}
+
+// Retained ASCII canvas shared by the CLI and text-only test backends.
+struct Surface {
+    width: int
+    height: int
+    rows: []any
+    blank: string
+}
+
+impl Surface {
+    fn init(self: Surface, width: int, height: int) void {
+        if width < 1 || height < 1 {
+            panic("Surface dimensions must be positive")
+        }
+        self.width = width
+        self.height = height
+        self.blank = textUtil.repeat(" ", width)
+        self.rows = []
+        for y in height {
+            self.rows.push(Row(width, self.blank))
+        }
+    }
+
+    fn clear(self: Surface) void {
+        for y in self.height {
+            let row = self.rows[y]
+            row.reset(self.blank)
+            self.rows[y] = row
+        }
+    }
+
+    fn clearRow(self: Surface, y: int) void {
+        if y >= 0 && y < self.height {
+            let row = self.rows[y]
+            row.reset(self.blank)
+            self.rows[y] = row
+        }
+    }
+
+    fn put(self: Surface, x: int, y: int, glyph: string, tone: string = "default") void {
+        if glyph.length() != 1 {
+            panic("Surface.put requires a single ASCII cell")
+        }
+        self.text(x, y, glyph, tone)
+    }
+
+    fn text(self: Surface, x: int, y: int, value: string, tone: string = "white") void {
+        if y < 0 || y >= self.height || x >= self.width || x + value.length() <= 0 {
+            return
+        }
+        let start = 0
+        if x < 0 {
+            start = 0 - x
+            x = 0
+        }
+        let end = value.length()
+        if end - start > self.width - x {
+            end = start + self.width - x
+        }
+        if start < end {
+            let row = self.rows[y]
+            row.write(x, textUtil.slice(value, start, end), tone)
+            self.rows[y] = row
+        }
+    }
+
+    // Geometry methods use logical canvas coordinates, not world tiles.
+    fn fillRect(self: Surface, x: int, y: int, width: int, height: int, tone: string = "white", glyph: string = "#") void {
+        if glyph.length() != 1 {
+            panic("Rectangle glyph must be one ASCII cell")
+        }
+        let left = x
+        let top = y
+        let right = x + width
+        let bottom = y + height
+        if left < 0 {
+            left = 0
+        }
+        if top < 0 {
+            top = 0
+        }
+        if right > self.width {
+            right = self.width
+        }
+        if bottom > self.height {
+            bottom = self.height
+        }
+        if left >= right || top >= bottom {
+            return
+        }
+        let span = textUtil.repeat(glyph, right - left)
+        for i in bottom - top {
+            self.text(left, top + i, span, tone)
+        }
+    }
+
+    fn rect(self: Surface, x: int, y: int, width: int, height: int, tone: string = "white", glyph: string = "#") void {
+        if width <= 0 || height <= 0 {
+            return
+        }
+        self.fillRect(x, y, width, 1, tone, glyph)
+        if height > 1 {
+            self.fillRect(x, y + height - 1, width, 1, tone, glyph)
+        }
+        if height > 2 {
+            self.fillRect(x, y + 1, 1, height - 2, tone, glyph)
+            if width > 1 {
+                self.fillRect(x + width - 1, y + 1, 1, height - 2, tone, glyph)
+            }
+        }
+    }
+
+    // Optional framed UI; the application selects every character.
+    fn box(self: Surface, x: int, y: int, width: int, height: int, tone: string = "white", horizontal: string = "-", vertical: string = "|", corner: string = "+") void {
+        if width < 2 || height < 2 {
+            return
+        }
+        if horizontal.length() != 1 || vertical.length() != 1 || corner.length() != 1 {
+            panic("Box glyphs must be one ASCII cell")
+        }
+        let edge = corner + textUtil.repeat(horizontal, width - 2) + corner
+        self.text(x, y, edge, tone)
+        self.text(x, y + height - 1, edge, tone)
+        if height > 2 {
+            self.fillRect(x, y + 1, 1, height - 2, tone, vertical)
+            self.fillRect(x + width - 1, y + 1, 1, height - 2, tone, vertical)
+        }
+    }
+
+    fn sprite(self: Surface, x: int, y: int, lines: []string, tone: string = "white") void {
+        for i in lines.length() {
+            let line = lines[i]
+            self.text(x, y + i, line, tone)
+        }
+    }
+
+    fn plain(self: Surface) string {
+        let lines: []string = []
+        for y in self.height {
+            let row = self.rows[y]
+            let glyphs = row.glyphs
+            lines.push(glyphs)
+        }
+        return lines.join("\n")
+    }
+}

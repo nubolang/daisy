@@ -1,0 +1,51 @@
+import movement from "../engine/move"
+
+struct Actor {
+    x: int
+    y: int
+    glyph: string
+    tone: string
+    solid: bool
+}
+
+impl Actor {
+    fn init(self: Actor, x: int, y: int, glyph: string = "@", tone: string = "white", solid: bool = false) void {
+        self.x = x
+        self.y = y
+        self.glyph = glyph
+        self.tone = tone
+        self.solid = solid
+    }
+
+    fn setPosition(self: Actor, x: any, y: any) void {
+        let nextX = int(x)
+        let nextY = int(y)
+        self.x = nextX
+        self.y = nextY
+    }
+
+    fn prepareMove(self: Actor, dx: int, dy: int) any {
+        return movement.Move(self, dx, dy)
+    }
+
+    fn tryMove(self: Actor, dx: int, dy: int, rule: any) bool {
+        let proposal = self.prepareMove(dx, dy)
+        rule(proposal)
+        return proposal.commit()
+    }
+
+    // Legacy map-aware convenience method; a map is no longer required.
+    fn move(self: Actor, dx: int, dy: int, map: any = nil) bool {
+        let proposal = self.prepareMove(dx, dy)
+        if !isNil(map) {
+            if map.solid(proposal.toX, proposal.toY) {
+                proposal.reject()
+            }
+        }
+        return proposal.commit()
+    }
+
+    fn draw(self: Actor, surface: any, camera: any, offsetX: int = 0, offsetY: int = 0) void {
+        camera.put(surface, self.x, self.y, self.glyph, self.tone, offsetX, offsetY)
+    }
+}

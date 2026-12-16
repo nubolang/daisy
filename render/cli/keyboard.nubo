@@ -1,0 +1,200 @@
+import time from "@std/time"
+
+// Preserve printable text (including case) and expose named special keys.
+fn normalizeKey(name: string, value: any) string {
+    if name == "space" {
+        return " "
+    }
+    if name == "left" || name == "right" || name == "up" || name == "down" || name == "escape" {
+        return name
+    }
+    if name == "enter" || name == "tab" || name == "backspace" || name == "delete" {
+        return name
+    }
+    if !isNil(value) {
+        let text = string(value)
+        if text.length() == 1 && text != "\x1b" && text != "\r" && text != "\n" && text != "\t" {
+            return text
+        }
+    }
+    return name
+}
+
+fn containsKey(keys: []string, key: string) bool {
+    let found = false
+    for i in keys.length() {
+        if keys[i] == key {
+            found = true
+        }
+    }
+    return found
+}
+
+struct Keyboard {
+    session: any
+    started: bool
+    heldKeys: bool
+    interrupted: bool
+    interruptKey: string
+    escapeQuits: bool
+    repeatKeys: []string
+    repeatIntervalNs: int
+    repeatDelayNs: int
+    repeatAt: dict[string, int]
+    repeatValue: dict[string, string]
+    rawNames: dict[string, string]
+    bindings: dict[string, string]
+    bindingNames: []string
+}
+
+impl Keyboard {
+    fn init(self: Keyboard, repeatKeys: []string = [], repeatInterval: int = 85, repeatDelay: int = 140, interruptKey: string = "escape", escapeQuits: bool = false) void {
+        if repeatInterval < 1 || repeatDelay < 0 || interruptKey == "" {
+            panic("Invalid keyboard configuration")
+        }
+        self.session = nil
+        self.started = false
+        self.heldKeys = false
+        self.interrupted = false
+        self.interruptKey = interruptKey
+        self.escapeQuits = escapeQuits
+        self.repeatKeys = repeatKeys
+        self.repeatIntervalNs = repeatInterval * 1000000
+        self.repeatDelayNs = repeatDelay * 1000000
+        self.repeatAt = {}
+        self.repeatValue = {}
+        self.rawNames = {}
+        self.bindings = {}
+        self.bindingNames = []
+    }
+
+    // Remap a physical key to an application-defined action; case is preserved.
+    fn bind(self: Keyboard, key: string, action: string) void {
+        if key == "" || action == "" {
+            panic("Empty key binding")
+        }
+        if !containsKey(self.bindingNames, key) {
+            self.bindingNames.push(key)
+        }
+        self.bindings[key] = action
+    }
+
+    fn mapped(self: Keyboard, key: string) string {
+        if key == "escape" && self.escapeQuits {
+            return self.interruptKey
+        }
+        if containsKey(self.bindingNames, key) {
+            return self.bindings[key]
+        }
+        return key
+    }
+
+    fn start(self: Keyboard, renderer: any) void {
+        if self.started {
+            panic("Keyboard already started")
+        }
+        if isNil(renderer.session) {
+            panic("Open the CLI renderer before starting input")
+        }
+        self.session = renderer.session
+        self.interrupted = false
+        self.repeatAt = {}
+        self.repeatValue = {}
+        self.rawNames = {}
+        for i in self.repeatKeys.length() {
+            let name = self.repeatKeys[i]
+            self.repeatAt[name] = 0
+            self.repeatValue[name] = name
+            self.rawNames[name] = name
+        }
+        self.session.onCtrlC(fn() {
+            self.interrupted = true
+        })
+        self.session.setRaw(true)
+        self.heldKeys = self.session.setKeyEvents(true)
+        self.started = true
+    }
+
+    fn isDown(self: Keyboard, key: string) bool {
+        if !self.started || !self.heldKeys {
+            return false
+        }
+        return self.session.isKeyDown(key)
+    }
+
+    // Nonblocking. Native press/release tracking provides controlled repeat;
+    // older terminals retain their normal key-repeat behavior.
+    fn next(self: Keyboard) string {
+        if !self.started {
+            return ""
+        }
+        let result = ""
+        let polled = 0
+        let pending = true
+        while pending && result == "" && !self.interrupted && polled < 32 {
+            let stroke = self.session.pollKey(0)
+            if isNil(stroke) {
+                pending = false
+            } else {
+                polled = polled + 1
+                let raw = string(stroke.key)
+                let value = normalizeKey(raw, stroke.text)
+                let base = value.toLowerCase()
+                if stroke.action == "release" {
+                    base = raw.toLowerCase()
+                    if base == "space" {
+                        base = " "
+                    }
+                }
+                if containsKey(self.repeatKeys, base) {
+                    if stroke.action == "release" {
+                        self.repeatAt[base] = 0
+                    } else if stroke.action != "repeat" {
+                        self.repeatAt[base] = time.monotonicNs() + self.repeatDelayNs
+                        self.repeatValue[base] = value
+                        self.rawNames[base] = base
+                        if base == " " {
+                            self.rawNames[base] = "space"
+                        }
+                    }
+                }
+                if stroke.action != "release" {
+                    if stroke.action != "repeat" || (!self.heldKeys && containsKey(self.repeatKeys, base)) {
+                        result = self.mapped(value)
+                    }
+                }
+            }
+        }
+        if self.interrupted {
+            self.interrupted = false
+            return self.interruptKey
+        }
+        if result == "" && self.heldKeys {
+            let now = time.monotonicNs()
+            let i = 0
+            while i < self.repeatKeys.length() && result == "" {
+                let name = self.repeatKeys[i]
+                let due = self.repeatAt[name]
+                let raw = self.rawNames[name]
+                if due > 0 && self.session.isKeyDown(raw) {
+                    if now >= due {
+                        self.repeatAt[name] = now + self.repeatIntervalNs
+                        let value = self.repeatValue[name]
+                        result = self.mapped(value)
+                    }
+                } else {
+                    self.repeatAt[name] = 0
+                }
+                i = i + 1
+            }
+        }
+        return result
+    }
+
+    fn stop(self: Keyboard) void {
+        // The renderer owns the shared session and restores all terminal modes.
+        self.started = false
+        self.heldKeys = false
+        self.session = nil
+    }
+}

@@ -1,0 +1,80 @@
+import cli from "../render/cli/cli"
+import keys from "../render/cli/keyboard"
+
+fn check(ok: bool, message: string) void {
+    if !ok {
+        panic(message)
+    }
+}
+
+// Inject a fake terminal session, exercising the real keyboard adapter without a TTY.
+struct Stroke {
+    key: string
+    text: string
+    action: string
+}
+struct FakeSession {
+    strokes: []any
+    index: int
+    callback: any
+    raw: bool
+    heldSupport: bool
+    down: bool
+}
+impl FakeSession {
+    fn init(self: FakeSession, strokes: []any, heldSupport: bool = false) void {
+        self.strokes = strokes
+        self.index = 0
+        self.callback = nil
+        self.raw = false
+        self.heldSupport = heldSupport
+        self.down = false
+    }
+    fn onCtrlC(self: FakeSession, callback: any) void { self.callback = callback }
+    fn setRaw(self: FakeSession, enabled: bool) void { self.raw = enabled }
+    fn setKeyEvents(self: FakeSession, enabled: bool) bool { return enabled && self.heldSupport }
+    fn pollKey(self: FakeSession, timeout: int) any {
+        if self.index >= self.strokes.length() {
+            return nil
+        }
+        let stroke = self.strokes[self.index]
+        self.index = self.index + 1
+        if stroke.key == "up" {
+            self.down = stroke.action != "release"
+        }
+        return stroke
+    }
+    fn isKeyDown(self: FakeSession, key: string) bool { return key == "up" && self.down }
+}
+struct FakeRenderer {
+    session: any
+}
+let strokes: []any = [Stroke(key: "up", text: "", action: "press"), Stroke(key: "up", text: "", action: "release"), Stroke(key: "a", text: "A", action: "press"), Stroke(key: "space", text: " ", action: "press"), Stroke(key: "escape", text: "", action: "press")]
+let session = FakeSession(strokes)
+let renderer = FakeRenderer(session: session)
+let keyboard = cli.Keyboard(["up"], interruptKey: "quit", escapeQuits: true)
+keyboard.bind("up", "move-up")
+keyboard.start(renderer)
+check(keyboard.next() == "move-up", "Arrow key mapping failed")
+check(keyboard.next() == "A", "Release filtering or printable case failed")
+check(keyboard.next() == " ", "Space normalization failed")
+check(keyboard.next() == "quit", "Escape mapping failed")
+check(keyboard.next() == "", "Empty polling should be nonblocking")
+keyboard.stop()
+check(!keyboard.started, "Input did not stop")
+check(keys.normalizeKey("right", "") == "right", "Right arrow normalization failed")
+let heldSession = FakeSession([Stroke(key: "up", text: "", action: "press")], true)
+let heldRenderer = FakeRenderer(session: heldSession)
+let heldInput = cli.Keyboard(["up"], repeatDelay: 0, repeatInterval: 10000, interruptKey: "quit")
+heldInput.start(heldRenderer)
+check(heldInput.heldKeys, "Held-key capability was not negotiated")
+check(heldInput.next() == "up", "Held key press failed")
+check(heldInput.next() == "up", "Scheduled held key repeat failed")
+check(heldInput.next() == "", "Held repeat was not rate limited")
+let native = heldInput.session
+native.down = false
+let interrupt = native.callback
+interrupt()
+check(heldInput.next() == "quit", "Ctrl+C was not translated to a quit action")
+heldInput.stop()
+println("Daisy native input adapter tests passed")

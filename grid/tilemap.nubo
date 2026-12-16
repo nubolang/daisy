@@ -1,0 +1,108 @@
+import textUtil from "../internal/text"
+
+// Lazy finite ASCII rows. Borders, out-of-bounds behavior and collision glyphs
+// are independent application options. A default map has no visible border.
+struct TileMap {
+    width: int
+    height: int
+    generator: any
+    border: string
+    outside: string
+    outsideSolid: bool
+    solidGlyphs: string
+    blank: string
+    edge: string
+    outsideRow: string
+    rows: []any
+}
+
+impl TileMap {
+    fn init(self: TileMap, width: int, height: int, generator: any = nil, border: string = "", solidGlyphs: string = "", outside: string = " ", outsideSolid: bool = true) void {
+        if width < 1 || height < 1 || border.length() > 1 || outside.length() != 1 {
+            panic("Invalid tile map configuration")
+        }
+        if border != "" && (width < 2 || height < 2) {
+            panic("A bordered map requires at least 2x2 cells")
+        }
+        self.width = width
+        self.height = height
+        self.generator = generator
+        self.border = border
+        self.solidGlyphs = solidGlyphs
+        self.outside = outside
+        self.outsideSolid = outsideSolid
+        self.blank = textUtil.repeat(" ", width)
+        self.edge = self.blank
+        if border != "" {
+            self.edge = textUtil.repeat(border, width)
+        }
+        self.outsideRow = textUtil.repeat(outside, width)
+        self.rows = []
+        for y in height {
+            self.rows.push(nil)
+        }
+    }
+
+    fn contains(self: TileMap, x: int, y: int) bool {
+        return x >= 0 && y >= 0 && x < self.width && y < self.height
+    }
+
+    fn row(self: TileMap, y: int) string {
+        if y < 0 || y >= self.height {
+            return self.outsideRow
+        }
+        if self.border != "" && (y == 0 || y == self.height - 1) {
+            return self.edge
+        }
+        if isNil(self.rows[y]) {
+            let value = self.blank
+            if !isNil(self.generator) {
+                value = self.generator.row(y, self.width)
+            }
+            if value.length() != self.width {
+                panic("Tile generator returned an invalid row width")
+            }
+            if self.border != "" {
+                value = self.border + textUtil.slice(value, 1, self.width - 1) + self.border
+            }
+            self.rows[y] = value
+        }
+        return string(self.rows[y])
+    }
+
+    fn get(self: TileMap, x: int, y: int) string {
+        if !self.contains(x, y) {
+            return self.outside
+        }
+        let value = self.row(y)
+        return string(value[x])
+    }
+
+    fn setText(self: TileMap, x: int, y: int, value: string) void {
+        let end = x + value.length()
+        if !self.contains(x, y) || end > self.width || x >= end {
+            return
+        }
+        if self.border != "" && (x == 0 || end == self.width || y == 0 || y == self.height - 1) {
+            return
+        }
+        let original = self.row(y)
+        self.rows[y] = textUtil.slice(original, 0, x) + value + textUtil.slice(original, end, self.width)
+    }
+
+    fn set(self: TileMap, x: int, y: int, glyph: string) void {
+        if glyph.length() != 1 {
+            panic("TileMap.set requires one ASCII cell")
+        }
+        self.setText(x, y, glyph)
+    }
+
+    // Convenience only: games may use movement proposals and arbitrary rules.
+    fn solid(self: TileMap, x: int, y: int) bool {
+        if !self.contains(x, y) {
+            return self.outsideSolid
+        }
+        let glyph = self.get(x, y)
+        return self.solidGlyphs.includes(glyph)
+    }
+}

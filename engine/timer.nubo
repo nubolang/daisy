@@ -1,0 +1,35 @@
+// Simulation-time countdown; independent of wall-clock time and rendering.
+struct Timer {
+    duration: float
+    remaining: float
+}
+
+impl Timer {
+    fn init(self: Timer, seconds: float) void {
+        if seconds < 0.0 {
+            panic("Timer duration cannot be negative")
+        }
+        self.duration = seconds
+        self.remaining = seconds
+    }
+
+    fn reset(self: Timer) void {
+        self.remaining = self.duration
+    }
+
+    fn update(self: Timer, dt: float) bool {
+        if dt < 0.0 {
+            panic("Timer delta cannot be negative")
+        }
+        let wasRunning = self.remaining > 0.0
+        self.remaining = self.remaining - dt
+        if self.remaining < 0.0 {
+            self.remaining = 0.0
+        }
+        return wasRunning && self.remaining <= 0.0
+    }
+
+    fn ready(self: Timer) bool {
+        return self.remaining <= 0.0
+    }
+}

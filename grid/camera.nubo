@@ -1,0 +1,67 @@
+struct Camera {
+    x: int
+    y: int
+    width: int
+    height: int
+    marginX: int
+    marginY: int
+}
+
+impl Camera {
+    fn init(self: Camera, width: int, height: int, marginX: int = 0, marginY: int = 0) void {
+        self.x = 0
+        self.y = 0
+        self.width = width
+        self.height = height
+        self.marginX = marginX
+        self.marginY = marginY
+        if width < 1 || height < 1 || marginX < 0 || marginY < 0 || marginX * 2 >= width || marginY * 2 >= height {
+            panic("Invalid camera dimensions or margins")
+        }
+    }
+
+    fn followFree(self: Camera, x: int, y: int) bool {
+        let oldX = self.x
+        let oldY = self.y
+        if x - self.x < self.marginX {
+            self.x = x - self.marginX
+        } else if x - self.x >= self.width - self.marginX {
+            self.x = x - self.width + self.marginX + 1
+        }
+        if y - self.y < self.marginY {
+            self.y = y - self.marginY
+        } else if y - self.y >= self.height - self.marginY {
+            self.y = y - self.height + self.marginY + 1
+        }
+        return oldX != self.x || oldY != self.y
+    }
+
+    fn follow(self: Camera, x: int, y: int, worldWidth: int, worldHeight: int) bool {
+        let oldX = self.x
+        let oldY = self.y
+        self.followFree(x, y)
+        if self.x > worldWidth - self.width {
+            self.x = worldWidth - self.width
+        }
+        if self.y > worldHeight - self.height {
+            self.y = worldHeight - self.height
+        }
+        if self.x < 0 {
+            self.x = 0
+        }
+        if self.y < 0 {
+            self.y = 0
+        }
+        return oldX != self.x || oldY != self.y
+    }
+
+    fn contains(self: Camera, x: int, y: int) bool {
+        return x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    fn put(self: Camera, surface: any, x: int, y: int, glyph: string, tone: string = "default", offsetX: int = 0, offsetY: int = 0) void {
+        if self.contains(x, y) {
+            surface.put(x - self.x + offsetX, y - self.y + offsetY, glyph, tone)
+        }
+    }
+}

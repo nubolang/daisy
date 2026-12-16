@@ -1,0 +1,174 @@
+import time from "@std/time"
+
+// Renderer and input are independent adapters. Scenes own all game rules.
+struct Engine {
+    renderer: any
+    input: any
+    tickRate: int
+    fps: int
+    inputRate: int
+    maxCatchUp: int
+    maxInput: int
+    quitKey: string
+    ready: any
+    surface: any
+    tickNs: int
+    accumulator: int
+    frames: int
+    ticks: int
+    droppedTicks: int
+    measuredFps: int
+    measuredTps: int
+}
+
+impl Engine {
+    fn init(self: Engine, renderer: any, input: any, tickRate: int = 12, fps: int = 30, inputRate: int = 120, maxCatchUp: int = 3, maxInput: int = 16, quitKey: string = "", ready: any = nil) void {
+        if tickRate < 1 || tickRate > 240 || fps < 1 || fps > 240 || inputRate < 1 || inputRate > 240 || maxCatchUp < 1 || maxInput < 1 {
+            panic("Invalid engine scheduling configuration")
+        }
+        self.renderer = renderer
+        self.input = input
+        self.tickRate = tickRate
+        self.fps = fps
+        self.inputRate = inputRate
+        self.maxCatchUp = maxCatchUp
+        self.maxInput = maxInput
+        self.quitKey = quitKey
+        self.ready = ready
+        self.tickNs = int(1000000000 / tickRate)
+        self.surface = renderer.createCanvas()
+        self.resetMetrics()
+    }
+
+    fn resetMetrics(self: Engine) void {
+        self.accumulator = 0
+        self.frames = 0
+        self.ticks = 0
+        self.droppedTicks = 0
+        self.measuredFps = 0
+        self.measuredTps = 0
+    }
+
+    // Also usable by deterministic tests without opening an interactive backend.
+    fn prepare(self: Engine, scene: any) void {
+        self.resetMetrics()
+        self.surface = self.renderer.createCanvas()
+        scene.start(self.surface)
+    }
+
+    fn dispatch(self: Engine, scene: any, key: string) void {
+        if key != "" && scene.running {
+            scene.onKey(key)
+            if self.quitKey != "" && key == self.quitKey {
+                scene.running = false
+            }
+        }
+    }
+
+    // Fixed simulation steps; preserve fractional time and bound catch-up work.
+    fn advance(self: Engine, scene: any, elapsedNs: int) void {
+        if elapsedNs < 0 || !scene.running {
+            return
+        }
+        self.accumulator = self.accumulator + elapsedNs
+        let due = int(self.accumulator / self.tickNs)
+        if due > self.maxCatchUp {
+            let dropped = due - self.maxCatchUp
+            self.droppedTicks = self.droppedTicks + dropped
+            self.accumulator = self.accumulator - dropped * self.tickNs
+        }
+        let dt = 1.0 / float(self.tickRate)
+        let steps = 0
+        while self.accumulator >= self.tickNs && scene.running && steps < self.maxCatchUp {
+            scene.update(dt)
+            self.accumulator = self.accumulator - self.tickNs
+            self.ticks = self.ticks + 1
+            steps = steps + 1
+        }
+    }
+
+    fn render(self: Engine, scene: any) void {
+        scene.draw(self.surface)
+        self.renderer.present(self.surface)
+        self.frames = self.frames + 1
+    }
+
+    fn run(self: Engine, scene: any) void {
+        self.prepare(scene)
+        if !scene.running {
+            return
+        }
+        // Register cleanup before opening, including partial initialization.
+        defer self.renderer.close()
+        self.renderer.open()
+        defer self.input.stop()
+        self.input.start(self.renderer)
+        self.render(scene)
+
+        let loopRate = self.inputRate
+        if self.tickRate > loopRate {
+            loopRate = self.tickRate
+        }
+        if self.fps > loopRate {
+            loopRate = self.fps
+        }
+        let pollNs = int(1000000000 / loopRate)
+        let frameNs = int(1000000000 / self.fps)
+        let last = time.monotonicNs()
+        let deadline = last
+        let nextFrame = last + frameNs
+        let measured = last
+        let previousFrames = self.frames
+        let previousTicks = self.ticks
+        while scene.running {
+            let allowed = true
+            if !isNil(self.ready) {
+                allowed = self.ready(self.renderer)
+            }
+            let processed = 0
+            let polling = true
+            while scene.running && polling && processed < self.maxInput {
+                let key = self.input.next()
+                if key == "" {
+                    polling = false
+                } else {
+                    processed = processed + 1
+                    if allowed || key == self.quitKey {
+                        self.dispatch(scene, key)
+                    }
+                }
+            }
+            let now = time.monotonicNs()
+            let elapsed = now - last
+            last = now
+            if allowed {
+                self.advance(scene, elapsed)
+            } else {
+                self.accumulator = 0
+            }
+            if scene.running && now >= nextFrame {
+                self.render(scene)
+                nextFrame = nextFrame + frameNs
+                if nextFrame <= now {
+                    nextFrame = now + frameNs
+                }
+            }
+            if now - measured >= 1000000000 {
+                let seconds = float(now - measured) / 1000000000.0
+                self.measuredFps = int(float(self.frames - previousFrames) / seconds)
+                self.measuredTps = int(float(self.ticks - previousTicks) / seconds)
+                previousFrames = self.frames
+                previousTicks = self.ticks
+                measured = now
+            }
+            if scene.running {
+                deadline = deadline + pollNs
+                let after = time.monotonicNs()
+                if deadline < after {
+                    deadline = after
+                }
+                time.sleepUntil(deadline)
+            }
+        }
+    }
+}

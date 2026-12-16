@@ -1,0 +1,79 @@
+struct Vector2 {
+    x: float
+    y: float
+}
+
+impl Vector2 {
+    fn init(self: Vector2, x: float = 0.0, y: float = 0.0) void {
+        self.x = x
+        self.y = y
+    }
+
+    fn add(self: Vector2, other: any) any {
+        return Vector2(self.x + other.x, self.y + other.y)
+    }
+
+    fn scale(self: Vector2, factor: float) any {
+        return Vector2(self.x * factor, self.y * factor)
+    }
+
+    fn dot(self: Vector2, other: any) float {
+        return self.x * other.x + self.y * other.y
+    }
+}
+
+struct Rect {
+    x: float
+    y: float
+    width: float
+    height: float
+}
+
+impl Rect {
+    fn init(self: Rect, x: float, y: float, width: float, height: float) void {
+        if width < 0.0 || height < 0.0 {
+            panic("Rectangle dimensions cannot be negative")
+        }
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    fn overlaps(self: Rect, other: any) bool {
+        if self.width <= 0.0 || self.height <= 0.0 || other.width <= 0.0 || other.height <= 0.0 {
+            return false
+        }
+        return self.x < other.x + other.width && self.x + self.width > other.x && self.y < other.y + other.height && self.y + self.height > other.y
+    }
+
+    fn contains(self: Rect, x: float, y: float) bool {
+        return x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+}
+
+// Continuous world coordinates; no assumptions about tiles or glyphs.
+struct Camera2D {
+    x: float
+    y: float
+    zoom: float
+}
+
+impl Camera2D {
+    fn init(self: Camera2D, x: float = 0.0, y: float = 0.0, zoom: float = 1.0) void {
+        if zoom <= 0.0 {
+            panic("Camera zoom must be positive")
+        }
+        self.x = x
+        self.y = y
+        self.zoom = zoom
+    }
+
+    fn worldToScreen(self: Camera2D, x: float, y: float) any {
+        return Vector2((x - self.x) * self.zoom, (y - self.y) * self.zoom)
+    }
+
+    fn screenToWorld(self: Camera2D, x: float, y: float) any {
+        return Vector2(x / self.zoom + self.x, y / self.zoom + self.y)
+    }
+}

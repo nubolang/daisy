@@ -1,0 +1,61 @@
+// A one-shot movement proposal; the game decides whether to accept it.
+struct Move {
+    target: any
+    fromX: any
+    fromY: any
+    toX: any
+    toY: any
+    rejected: bool
+    finished: bool
+    reason: string
+}
+
+impl Move {
+    fn init(self: Move, target: any, dx: any, dy: any) void {
+        self.target = target
+        self.fromX = target.x
+        self.fromY = target.y
+        self.toX = target.x + dx
+        self.toY = target.y + dy
+        self.rejected = false
+        self.finished = false
+        self.reason = ""
+    }
+
+    fn reject(self: Move, reason: string = "") void {
+        if !self.finished {
+            self.rejected = true
+            self.reason = reason
+        }
+    }
+
+    fn redirect(self: Move, x: any, y: any) void {
+        if !self.finished && !self.rejected {
+            self.toX = x
+            self.toY = y
+        }
+    }
+
+    fn isRejected(self: Move) bool {
+        return self.rejected
+    }
+
+    fn commit(self: Move) bool {
+        if self.finished {
+            return false
+        }
+        self.finished = true
+        if self.rejected {
+            return false
+        }
+        let target = self.target
+        if target.x != self.fromX || target.y != self.fromY {
+            self.rejected = true
+            self.reason = "Stale movement proposal"
+            return false
+        }
+        target.setPosition(self.toX, self.toY)
+        self.target = target
+        return true
+    }
+}

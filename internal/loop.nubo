@@ -1,0 +1,24 @@
+import iter from "@std/iter"
+
+// Terminate through the iterator protocol, not the broken numeric-loop break.
+struct Loop {
+    condition: any
+}
+
+impl Loop {
+    fn init(self: Loop, condition: any) void {
+        self.condition = condition
+    }
+
+    fn __iterate__(self: Loop) iter.Iterator {
+        let index = 0
+        return iter.Iterator(fn() iter.Progress {
+            if !self.condition() {
+                return iter.End
+            }
+            let current = index
+            index = index + 1
+            return iter.Progress(current, current)
+        })
+    }
+}

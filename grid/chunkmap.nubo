@@ -1,0 +1,146 @@
+import textUtil from "../internal/text"
+
+// Floor division keeps negative world coordinates in the correct chunk.
+fn chunkCoordinate(value: int, size: int) int {
+    let local = value % size
+    if local < 0 {
+        local = local + size
+    }
+    return int((value - local) / size)
+}
+
+// Optional sparse, unbounded ASCII grid. Generation and all rules are supplied
+// by the game. Chunks are generated in batches of rows, never cell by cell.
+struct ChunkMap {
+    width: int
+    height: int
+    generator: any
+    chunks: dict[string, any]
+    known: string
+    count: int
+    revision: int
+}
+
+impl ChunkMap {
+    fn init(self: ChunkMap, width: int, height: int, generator: any) void {
+        if width < 1 || height < 1 {
+            panic("Invalid chunk dimensions")
+        }
+        self.width = width
+        self.height = height
+        self.generator = generator
+        self.chunks = {}
+        self.known = "|"
+        self.count = 0
+        self.revision = 0
+    }
+
+    fn key(self: ChunkMap, cx: int, cy: int) string {
+        return string(cx) + "," + string(cy)
+    }
+
+    fn ensure(self: ChunkMap, cx: int, cy: int) any {
+        let key = self.key(cx, cy)
+        let token = "|" + key + "|"
+        if !self.known.includes(token) {
+            let rows = self.generator.generate(cx, cy, self.width, self.height)
+            if rows.length() != self.height {
+                panic("Invalid generated chunk height")
+            }
+            for i in rows.length() {
+                let row = rows[i]
+                if row.length() != self.width {
+                    panic("Invalid generated chunk width")
+                }
+            }
+            self.chunks[key] = rows
+            self.known = self.known + key + "|"
+            self.count = self.count + 1
+            self.revision = self.revision + 1
+        }
+        let rows = self.chunks[key]
+        return rows
+    }
+
+    fn get(self: ChunkMap, x: int, y: int) string {
+        let cx = chunkCoordinate(x, self.width)
+        let cy = chunkCoordinate(y, self.height)
+        let rows = self.ensure(cx, cy)
+        let ly = y - cy * self.height
+        let lx = x - cx * self.width
+        let row = rows[ly]
+        return string(row[lx])
+    }
+
+    fn set(self: ChunkMap, x: int, y: int, glyph: string) void {
+        if glyph.length() != 1 {
+            panic("ChunkMap.set requires one ASCII cell")
+        }
+        let cx = chunkCoordinate(x, self.width)
+        let cy = chunkCoordinate(y, self.height)
+        let rows = self.ensure(cx, cy)
+        let ly = y - cy * self.height
+        let lx = x - cx * self.width
+        let row = rows[ly]
+        rows[ly] = textUtil.slice(row, 0, lx) + glyph + textUtil.slice(row, lx + 1, self.width)
+        let key = self.key(cx, cy)
+        self.chunks[key] = rows
+        self.revision = self.revision + 1
+    }
+
+    fn span(self: ChunkMap, x: int, y: int, width: int) string {
+        if width <= 0 {
+            return ""
+        }
+        let first = chunkCoordinate(x, self.width)
+        let last = chunkCoordinate(x + width - 1, self.width)
+        let cy = chunkCoordinate(y, self.height)
+        let ly = y - cy * self.height
+        let parts: []string = []
+        for i in last - first + 1 {
+            let cx = first + i
+            let origin = cx * self.width
+            let left = x - origin
+            let right = x + width - origin
+            if left < 0 {
+                left = 0
+            }
+            if right > self.width {
+                right = self.width
+            }
+            let rows = self.ensure(cx, cy)
+            let row = rows[ly]
+            let segment = textUtil.slice(row, left, right)
+            parts.push(segment)
+        }
+        return parts.join("")
+    }
+
+    // The game owns persistence. Validate rows before replacing the live cache.
+    fn restore(self: ChunkMap, chunks: any) void {
+        let keys = chunks.keys()
+        let known = "|"
+        for i in keys.length() {
+            let key = keys[i]
+            let coordinates = key.split(",")
+            if coordinates.length() != 2 || key.includes("|") {
+                panic("Invalid chunk key")
+            }
+            let rows = chunks[key]
+            if rows.length() != self.height {
+                panic("Invalid saved chunk height")
+            }
+            for j in rows.length() {
+                let row = rows[j]
+                if row.length() != self.width {
+                    panic("Invalid saved chunk width")
+                }
+            }
+            known = known + key + "|"
+        }
+        self.chunks = chunks
+        self.known = known
+        self.count = keys.length()
+        self.revision = self.revision + 1
+    }
+}

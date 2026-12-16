@@ -1,0 +1,77 @@
+// Row-bucket spatial index for sparse, bounded tile worlds.
+struct Cell {
+    x: int
+    value: any
+}
+
+impl Cell {
+    fn init(self: Cell, x: int, value: any) void {
+        self.x = x
+        self.value = value
+    }
+}
+
+struct GridIndex {
+    width: int
+    height: int
+    rows: []any
+}
+
+impl GridIndex {
+    fn init(self: GridIndex, width: int, height: int) void {
+        self.width = width
+        self.height = height
+        self.rows = []
+        for y in height {
+            let row: []any = []
+            self.rows.push(row)
+        }
+    }
+
+    fn index(self: GridIndex, x: int, y: int) int {
+        let found = -1
+        if y >= 0 && y < self.height && x >= 0 && x < self.width {
+            let row = self.rows[y]
+            for i in row.length() {
+                let cell = row[i]
+                if cell.x == x {
+                    found = i
+                }
+            }
+        }
+        return found
+    }
+
+    fn get(self: GridIndex, x: int, y: int) any {
+        let i = self.index(x, y)
+        if i < 0 {
+            return nil
+        }
+        let row = self.rows[y]
+        let cell = row[i]
+        return cell.value
+    }
+
+    fn set(self: GridIndex, x: int, y: int, value: any) void {
+        if y < 0 || y >= self.height || x < 0 || x >= self.width {
+            return
+        }
+        let row = self.rows[y]
+        let i = self.index(x, y)
+        if i < 0 {
+            row.push(Cell(x, value))
+        } else {
+            row[i] = Cell(x, value)
+        }
+        self.rows[y] = row
+    }
+
+    fn remove(self: GridIndex, x: int, y: int) void {
+        let i = self.index(x, y)
+        if i >= 0 {
+            let row = self.rows[y]
+            row.del(i)
+            self.rows[y] = row
+        }
+    }
+}

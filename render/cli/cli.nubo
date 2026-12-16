@@ -1,0 +1,269 @@
+import terminal from "@std/terminal"
+import io from "@std/io"
+import textUtil from "../../internal/text"
+import keyboardModule from "./keyboard"
+import cells from "../cells/surface"
+
+fn Keyboard(repeatKeys: []string = [], repeatInterval: int = 85, repeatDelay: int = 140, interruptKey: string = "escape", escapeQuits: bool = false) any {
+    return keyboardModule.Keyboard(repeatKeys, repeatInterval, repeatDelay, interruptKey, escapeQuits)
+}
+
+fn ansiColor(tone: string) string {
+    if tone == "red" {
+        return "\033[91m"
+    }
+    if tone == "green" {
+        return "\033[92m"
+    }
+    if tone == "yellow" {
+        return "\033[93m"
+    }
+    if tone == "cyan" {
+        return "\033[96m"
+    }
+    if tone == "white" {
+        return "\033[97m"
+    }
+    if tone == "gray" {
+        return "\033[37m"
+    }
+    if tone == "darkgray" {
+        return "\033[90m"
+    }
+    if tone == "blue" {
+        return "\033[94m"
+    }
+    if tone == "magenta" {
+        return "\033[95m"
+    }
+    return "\033[39m"
+}
+
+fn Surface(width: int, height: int) any {
+    return cells.Surface(width, height)
+}
+
+fn encodeRow(row: any, colored: bool, palette: any = nil, paletteNames: string = "") string {
+    let glyphs = row.glyphs
+    if !colored {
+        return glyphs
+    }
+    let runs = row.runs
+    let parts: []string = []
+    let covered = 0
+    let previousTone = ""
+    let valid = true
+    let width = glyphs.length()
+    for i in runs.length() {
+        let run = runs[i]
+        if valid {
+            if run.start != covered || run.end <= run.start || run.end > width {
+                valid = false
+            } else {
+                if previousTone != run.tone {
+                    let tone = run.tone
+                    let prefix = ansiColor(tone)
+                    if !isNil(palette) && paletteNames.includes("|" + tone + "|") {
+                        prefix = palette[tone]
+                    }
+                    parts.push("\x1b[0m" + prefix)
+                    previousTone = tone
+                }
+                let segment = textUtil.slice(glyphs, run.start, run.end)
+                parts.push(segment)
+                covered = run.end
+            }
+        }
+    }
+    // Never drop visible content because of invalid or missing color metadata.
+    if !valid || covered != width {
+        return "\033[0m" + glyphs
+    }
+    parts.push("\033[0m")
+    return parts.join("")
+}
+
+struct Renderer {
+    width: int
+    height: int
+    previous: []string
+    colored: bool
+    palette: any
+    paletteNames: string
+    opened: bool
+    writes: int
+    rowsWritten: int
+    session: any
+    alternateScreen: bool
+    hideCursor: bool
+    centered: bool
+    terminalWidth: int
+    terminalHeight: int
+    offsetX: int
+    offsetY: int
+    builder: any
+}
+
+impl Renderer {
+    fn init(self: Renderer, width: int, height: int, alternateScreen: bool = true, hideCursor: bool = true, centered: bool = true) void {
+        if width < 1 || height < 1 {
+            panic("Invalid renderer dimensions")
+        }
+        self.session = nil
+        self.alternateScreen = alternateScreen
+        self.hideCursor = hideCursor
+        self.centered = centered
+        self.terminalWidth = 0
+        self.terminalHeight = 0
+        self.offsetX = 0
+        self.offsetY = 0
+        self.builder = io.StringBuilder(8192)
+        self.width = width
+        self.height = height
+        self.previous = []
+        self.opened = false
+        self.palette = nil
+        self.paletteNames = "|"
+        self.writes = 0
+        self.rowsWritten = 0
+        let noColor = env("NO_COLOR")
+        self.colored = isNil(noColor) || noColor == ""
+        self.invalidate()
+    }
+
+    // Colors are ANSI foreground prefixes supplied by the application.
+    fn setPalette(self: Renderer, palette: any) void {
+        let keys = palette.keys()
+        let names = "|"
+        for i in keys.length() {
+            let tone = keys[i]
+            let prefix = palette[tone]
+            if !prefix.startsWith("\033[") || !prefix.endsWith("m") || tone.includes("|") {
+                panic("Invalid CLI palette entry")
+            }
+            names = names + tone + "|"
+        }
+        self.palette = palette
+        self.paletteNames = names
+        self.invalidate()
+    }
+
+    fn createCanvas(self: Renderer) any {
+        return cells.Surface(self.width, self.height)
+    }
+
+    fn invalidate(self: Renderer) void {
+        self.previous = []
+        for y in self.height {
+            self.previous.push("")
+        }
+    }
+
+    fn open(self: Renderer) void {
+        if !isNil(self.session) {
+            panic("Renderer already open")
+        }
+        self.session = terminal.TerminalSession()
+        self.opened = true
+        self.terminalWidth = 0
+        self.terminalHeight = 0
+        self.offsetX = 0
+        self.offsetY = 0
+        self.invalidate()
+        if self.alternateScreen {
+            self.session.setAlternateScreen(true)
+        }
+        if self.hideCursor {
+            self.session.setCursorVisible(false)
+        }
+    }
+
+    fn close(self: Renderer) void {
+        if !isNil(self.session) {
+            let session = self.session
+            self.session = nil
+            self.opened = false
+            defer session.close()
+            session.write("\x1b[0m")
+        }
+    }
+
+    fn fits(self: Renderer) bool {
+        if isNil(self.session) {
+            return true
+        }
+        let size = self.session.size()
+        return size.width >= self.width + 1 && size.height >= self.height
+    }
+
+    fn layout(self: Renderer, width: int, height: int) bool {
+        if self.terminalWidth == width && self.terminalHeight == height {
+            return false
+        }
+        self.terminalWidth = width
+        self.terminalHeight = height
+        self.offsetX = 0
+        self.offsetY = 0
+        if self.centered && width >= self.width + 1 && height >= self.height {
+            self.offsetX = int((width - self.width) / 2)
+            self.offsetY = int((height - self.height) / 2)
+        }
+        self.invalidate()
+        return true
+    }
+
+    // Exposed separately for headless tests and benchmarks.
+    fn encode(self: Renderer, surface: any) string {
+        if surface.width != self.width || surface.height != self.height {
+            panic("Renderer and surface dimensions differ")
+        }
+        self.builder.reset()
+        for y in self.height {
+            let row = surface.rows[y]
+            let previous = self.previous[y]
+            if row.dirty || previous == "" {
+                let encoded = encodeRow(row, self.colored, self.palette, self.paletteNames)
+                if encoded != previous {
+                    self.builder.append("\x1b[" + string(y + self.offsetY + 1) + ";" + string(self.offsetX + 1) + "H")
+                    self.builder.append(encoded)
+                    self.previous[y] = encoded
+                    self.rowsWritten = self.rowsWritten + 1
+                }
+                row.dirty = false
+                surface.rows[y] = row
+            }
+        }
+        return self.builder.string()
+    }
+
+    fn present(self: Renderer, surface: any) void {
+        if !self.opened {
+            panic("Renderer is not open")
+        }
+        let size = self.session.size()
+        let changed = self.layout(size.width, size.height)
+        if size.width < self.width + 1 || size.height < self.height {
+            if changed {
+                let message = "Resize to " + string(self.width + 1) + "x" + string(self.height)
+                let limit = size.width - 1
+                if limit < 0 {
+                    limit = 0
+                }
+                if message.length() > limit {
+                    message = message.substring(0, limit)
+                }
+                self.session.write("\x1b[0m\x1b[2J\x1b[H" + message)
+                self.writes = self.writes + 1
+            }
+            return
+        }
+        let output = self.encode(surface)
+        if changed {
+            output = "\x1b[0m\x1b[2J\x1b[H" + output
+        }
+        if output != "" {
+            self.session.write(output)
+            self.writes = self.writes + 1
+        }
+    }
+}
